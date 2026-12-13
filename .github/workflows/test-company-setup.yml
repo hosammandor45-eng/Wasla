@@ -120,6 +120,17 @@ jobs:
           python login_test.py $env:PW2
           if ($LASTEXITCODE -ne 0) { throw "password lost after restart" }
 
+      - name: Diagnostics
+        if: failure()
+        run: |
+          "--- Program Files"; Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Directory | Where-Object Name -match 'wasla|rustdesk' | ForEach-Object { $_.FullName; Get-ChildItem $_.FullName -File | Select-Object -First 15 Name }
+          "--- services"; Get-Service | Where-Object { $_.Name -match 'wasla|rustdesk' } | Format-Table -AutoSize
+          "--- processes"; Get-Process | Where-Object Name -match 'wasla|rustdesk' | Format-Table Id, Name, SessionId, Path -AutoSize
+          "--- uninstall keys"; Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall | Where-Object { $_.PSChildName -match 'wasla|rustdesk' } | ForEach-Object { $_.PSChildName; Get-ItemProperty $_.PSPath | Select-Object DisplayName, InstallLocation }
+          $dirs = @("$env:APPDATA\Wasla\log", "$env:SystemRoot\ServiceProfiles\LocalService\AppData\Roaming\Wasla\log", "$env:APPDATA\RustDesk\log")
+          foreach ($d in $dirs) { if (Test-Path $d) { "--- logs in $d"; Get-ChildItem $d -Recurse -File | ForEach-Object { "### $($_.FullName)"; Get-Content $_.FullName -Tail 60 } } }
+          "--- temp"; Get-ChildItem $env:TEMP -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Where-Object FullName -match 'wasla|rustdesk' | Select-Object -First 20 FullName
+
       - name: Setup log
         if: always()
         run: Get-Content "$env:ProgramData\Wasla\setup-log.txt" -ErrorAction SilentlyContinue | Select-String -NotMatch '^\*{5,}|^Username|^RunAs|^Machine|^Host Application|^Process ID|^PSVersion|^PSEdition|^PSCompatible|^BuildVersion|^CLRVersion|^WSManStack|^PSRemoting|^SerializationVersion|^Configuration Name|^Start time|^End time|^Windows PowerShell transcript'
