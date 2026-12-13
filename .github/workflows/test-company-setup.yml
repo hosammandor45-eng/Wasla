@@ -1,0 +1,125 @@
+name: Test company setup (Windows)
+
+# End-to-end test of company-setup/Wasla-Company-Setup.cmd on a clean Windows PC.
+# Runs on pushes to the test-company-setup branch only.
+on:
+  push:
+    branches: [test-company-setup]
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            company-setup
+            libs/base/protos
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the login test client
+        run: |
+          pip install --quiet grpcio-tools
+          python -m grpc_tools.protoc -I libs/base/protos --python_out=company-setup/tests libs/base/protos/message.proto
+
+      - name: Make throwaway passwords
+        run: |
+          function New-Pw { -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 16 | ForEach-Object { [char]$_ }) }
+          $a = New-Pw; $b = New-Pw
+          "::add-mask::$a"; "::add-mask::$b"
+          "PW1=$a" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "PW2=$b" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: "Run 1: clean PC (download, verify, install, password)"
+        shell: cmd
+        env:
+          WASLA_NONINTERACTIVE: "1"
+          WASLA_NO_SLEEP: "1"
+          WASLA_PASSWORD: ${{ env.PW1 }}
+        run: call company-setup\Wasla-Company-Setup.cmd
+
+      - name: Check run 1 results
+        run: |
+          $app = "$env:ProgramFiles\Wasla\Wasla.exe"
+          if (-not (Test-Path $app)) { throw "not installed" }
+          $svc = Get-CimInstance Win32_Service -Filter "Name='Wasla'"
+          "service: state=$($svc.State) start=$($svc.StartMode)"
+          if ($svc.State -ne 'Running' -or $svc.StartMode -ne 'Auto') { throw "service not running/auto" }
+          $q = (& sc.exe qfailure Wasla) -join "`n"; $q
+          if ($q -notmatch 'RESTART') { throw "no restart-on-failure" }
+          $log = Get-Content "$env:ProgramData\Wasla\setup-log.txt" -Raw
+          if ($log -match 'FAIL ') { throw "setup log has FAIL" }
+          if ($log -notmatch 'Download verified') { Write-Warning "download was not checksum-verified" }
+          if ((Get-Content "$env:ProgramData\Wasla\setup-log.txt" -Raw) -match [regex]::Escape($env:PW1)) { throw "password leaked into the log" }
+
+      - name: Open the direct port for the login test
+        run: |
+          $app = "$env:ProgramFiles\Wasla\Wasla.exe"
+          Start-Process $app -ArgumentList '--option','direct-server','Y' -Wait -WindowStyle Hidden
+          for ($i = 0; $i -lt 60; $i++) {
+            if (Get-NetTCPConnection -LocalPort 21118 -State Listen -ErrorAction SilentlyContinue) { "port 21118 listening after $($i*2)s"; exit 0 }
+            Start-Sleep 2
+          }
+          Get-Process | Where-Object Name -like 'Wasla*' | Format-Table Id, Name, SessionId
+          throw "direct port never opened"
+
+      - name: "Login: right password is accepted, wrong one refused"
+        working-directory: company-setup/tests
+        run: |
+          python login_test.py $env:PW1; $r1 = $LASTEXITCODE
+          python login_test.py "definitely-wrong-1"; $r2 = $LASTEXITCODE
+          "right=$r1 wrong=$r2"
+          if ($r1 -ne 0) { throw "right password was not accepted" }
+          if ($r2 -ne 2) { throw "wrong password was not refused" }
+
+      - name: "Run 2: same PC again with a new password"
+        shell: cmd
+        env:
+          WASLA_NONINTERACTIVE: "1"
+          WASLA_PASSWORD: ${{ env.PW2 }}
+        run: call company-setup\Wasla-Company-Setup.cmd
+
+      - name: "Login after run 2: old password refused, new accepted"
+        working-directory: company-setup/tests
+        run: |
+          Start-Sleep 5
+          python login_test.py $env:PW1; $old = $LASTEXITCODE
+          python login_test.py $env:PW2; $new = $LASTEXITCODE
+          "old=$old new=$new"
+          if ($old -ne 2) { throw "old password still works" }
+          if ($new -ne 0) { throw "new password not accepted" }
+
+      - name: Service comes back after it is killed
+        run: |
+          $before = (Get-CimInstance Win32_Service -Filter "Name='Wasla'").ProcessId
+          Stop-Process -Id $before -Force
+          for ($i = 0; $i -lt 45; $i++) {
+            Start-Sleep 2
+            $s = Get-CimInstance Win32_Service -Filter "Name='Wasla'"
+            if ($s.State -eq 'Running' -and $s.ProcessId -ne $before -and $s.ProcessId -ne 0) { "restarted after $(($i+1)*2)s"; exit 0 }
+          }
+          throw "service did not restart"
+
+      - name: "Login after the restart (password survived)"
+        working-directory: company-setup/tests
+        run: |
+          for ($i = 0; $i -lt 30; $i++) {
+            if (Get-NetTCPConnection -LocalPort 21118 -State Listen -ErrorAction SilentlyContinue) { break }
+            Start-Sleep 2
+          }
+          python login_test.py $env:PW2
+          if ($LASTEXITCODE -ne 0) { throw "password lost after restart" }
+
+      - name: Setup log
+        if: always()
+        run: Get-Content "$env:ProgramData\Wasla\setup-log.txt" -ErrorAction SilentlyContinue | Select-String -NotMatch '^\*{5,}|^Username|^RunAs|^Machine|^Host Application|^Process ID|^PSVersion|^PSEdition|^PSCompatible|^BuildVersion|^CLRVersion|^WSManStack|^PSRemoting|^SerializationVersion|^Configuration Name|^Start time|^End time|^Windows PowerShell transcript'
