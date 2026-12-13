@@ -68,7 +68,9 @@ Write-Host "  PC: $env:COMPUTERNAME   $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 function Invoke-Wasla([string[]]$argList) {
     $out = [IO.Path]::GetTempFileName()
     try {
-        $p = Start-Process -FilePath $app -ArgumentList $argList -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $out
+        # Wait for this process only: -Wait would also wait for anything it starts.
+        $p = Start-Process -FilePath $app -ArgumentList $argList -PassThru -WindowStyle Hidden -RedirectStandardOutput $out
+        if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch {} }
         return ((Get-Content -LiteralPath $out -Raw -ErrorAction SilentlyContinue) + '').Trim()
     } finally {
         Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
@@ -123,7 +125,8 @@ if (Test-Path -LiteralPath $app) {
         $src = Get-Item -LiteralPath $dest
     }
     Write-Host '      Installing (this takes up to a minute)...'
-    Start-Process -FilePath $src.FullName -ArgumentList '--silent-install' -Wait
+    $p = Start-Process -FilePath $src.FullName -ArgumentList '--silent-install' -PassThru
+    [void]$p.WaitForExit(180000)
     $waited = 0
     while (-not (Test-Path -LiteralPath $app) -and $waited -lt 180) { Start-Sleep -Seconds 2; $waited += 2 }
     if (-not (Test-Path -LiteralPath $app)) { Fail 'Installation did not finish. Run this file again.' }

@@ -65,7 +65,7 @@ jobs:
       - name: Open the direct port for the login test
         run: |
           $app = "$env:ProgramFiles\Wasla\Wasla.exe"
-          Start-Process $app -ArgumentList '--option','direct-server','Y' -Wait -WindowStyle Hidden
+          $p = Start-Process $app -ArgumentList '--option','direct-server','Y' -PassThru -WindowStyle Hidden; [void]$p.WaitForExit(60000)
           for ($i = 0; $i -lt 60; $i++) {
             if (Get-NetTCPConnection -LocalPort 21118 -State Listen -ErrorAction SilentlyContinue) { "port 21118 listening after $($i*2)s"; exit 0 }
             Start-Sleep 2
