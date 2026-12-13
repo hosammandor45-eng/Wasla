@@ -50,20 +50,18 @@ def recv(sock):
 def login(password, port):
     sock = socket.create_connection(("127.0.0.1", port), timeout=30)
     try:
-        first = recv(sock)
-        if first.WhichOneof("union") != "signed_id":
-            return "ERROR:expected signed_id, got %s" % first.WhichOneof("union")
-        # An empty public key keeps this local test session unencrypted.
-        out = pb.Message()
-        out.public_key.SetInParent()
-        send(sock, out)
-
         deadline = time.time() + 30
         salt = challenge = None
         while time.time() < deadline and salt is None:
             m = recv(sock)
             kind = m.WhichOneof("union")
-            if kind == "hash":
+            if kind == "signed_id":
+                # The service offers a key exchange; an empty public key keeps
+                # this local test session unencrypted.
+                out = pb.Message()
+                out.public_key.SetInParent()
+                send(sock, out)
+            elif kind == "hash":
                 salt, challenge = m.hash.salt, m.hash.challenge
             elif kind == "login_response" and m.login_response.WhichOneof("union") == "error":
                 return "ERROR:" + m.login_response.error
