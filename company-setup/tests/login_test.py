@@ -72,7 +72,7 @@ def login(password, port):
         answer = hashlib.sha256(h1 + challenge.encode()).digest()
         out = pb.Message()
         lr = out.login_request
-        lr.username = ""
+        lr.username = "127.0.0.1"  # direct IP access, not an ID
         lr.password = answer
         lr.my_id = "wasla-ci-test"
         lr.my_name = "wasla-ci-test"
