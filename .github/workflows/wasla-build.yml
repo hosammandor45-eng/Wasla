@@ -478,7 +478,12 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          popd
+          # Installing copies this folder and expects <app name>.exe; without the
+          # rename the installed copy has no Wasla.exe and no service is created.
+          mv ./rustdesk/rustdesk.exe ./rustdesk/Wasla.exe
+          pushd ./libs/portable
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/Wasla.exe
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/wasla-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
