@@ -1,0 +1,21 @@
+name: Wasla Release (Windows + Android)
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wasla-release
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/wasla-build.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: "latest"
