@@ -81,6 +81,7 @@ jobs:
           "right=$r1 wrong=$r2"
           if ($r1 -ne 0) { throw "right password was not accepted" }
           if ($r2 -ne 2) { throw "wrong password was not refused" }
+          exit 0
 
       - name: "Run 2: same PC again with a new password"
         shell: cmd
@@ -98,6 +99,7 @@ jobs:
           "old=$old new=$new"
           if ($old -ne 2) { throw "old password still works" }
           if ($new -ne 0) { throw "new password not accepted" }
+          exit 0
 
       - name: Service comes back after it is killed
         run: |
